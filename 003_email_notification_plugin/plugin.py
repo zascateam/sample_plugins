@@ -16,14 +16,17 @@ ZASCA 插件系统内置了 EventHook 机制，允许插件注册
 钩子，所有注册了该钩子的处理器都会被调用。
 
 关键概念：
-  - PluginManager.register_hook(name, handler)
-    → 注册事件处理器
+  - PluginManager.register_hook(name)
+    → 创建/获取 EventHook，再调用 .register(handler)
+  - EventHook.unregister(handler)
+    → 注销已注册的处理器
   - PluginManager.trigger_hook(name, *args, **kwargs)
     → 触发事件，返回所有处理器的结果列表
 
 实践步骤：
   1. 复制本目录并重命名：
-     cp -r sample_plugins/003_email_notification_plugin/ plugins/my_hook_plugin/
+     cp -r sample_plugins/003_email_notification_plugin/ \
+         plugins/my_hook_plugin/
   2. 在 initialize() 中注册钩子处理器
   3. 在 shutdown() 中注销处理器
   4. 在核心代码中调用 trigger_hook() 触发事件
@@ -34,7 +37,7 @@ Django 的 signals 框架，无需经过 PluginManager。
 """
 
 import logging
-from typing import Any, Dict, List
+from typing import Dict, List
 
 from plugins.core.base import PluginInterface
 
@@ -63,16 +66,15 @@ class AuditLogPlugin(PluginInterface):
         )
         pm = get_plugin_manager()
 
-        pm.register_hook(
-            "user_login", self._on_user_login
+        pm.register_hook("user_login").register(
+            self._on_user_login
+        )
+        pm.register_hook("product_created").register(
+            self._on_product_created
         )
         pm.register_hook(
-            "product_created", self._on_product_created
-        )
-        pm.register_hook(
-            "host_status_changed",
-            self._on_host_status_changed,
-        )
+            "host_status_changed"
+        ).register(self._on_host_status_changed)
 
         logger.info(f"初始化 {self.name}，已注册 3 个钩子")
         return True
@@ -83,16 +85,15 @@ class AuditLogPlugin(PluginInterface):
         )
         pm = get_plugin_manager()
 
-        pm.unregister_hook(
-            "user_login", self._on_user_login
-        )
-        pm.unregister_hook(
-            "product_created", self._on_product_created
-        )
-        pm.unregister_hook(
-            "host_status_changed",
-            self._on_host_status_changed,
-        )
+        hook = pm.get_hook("user_login")
+        if hook:
+            hook.unregister(self._on_user_login)
+        hook = pm.get_hook("product_created")
+        if hook:
+            hook.unregister(self._on_product_created)
+        hook = pm.get_hook("host_status_changed")
+        if hook:
+            hook.unregister(self._on_host_status_changed)
 
         logger.info(f"关闭 {self.name}，已注销所有钩子")
         return True

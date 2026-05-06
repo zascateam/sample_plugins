@@ -1,5 +1,5 @@
 """
-示例 5：完整功能插件 —— URLProvider + 独立 Django App
+示例 5：完整功能插件 —— URLProvider + 独立 Django App + Django 信号
 
 License: MIT License
 
@@ -12,8 +12,8 @@ This plugin uses the ZASCA Plugin Exception to the
 AGPLv3 for its interaction with ZASCA.
 
 这是最完整的示例，展示如何创建一个拥有自己
-的 URL 路由、视图、模板、模型的独立插件。
-本目录已包含所有必要文件，cp -r 即可使用。
+的 URL 路由、视图、模板、模型的独立插件，
+并通过 Django 信号与系统配置页松耦合。
 
 关键概念：
   - URLProvider.get_url_patterns()
@@ -24,19 +24,33 @@ AGPLv3 for its interaction with ZASCA.
     → 解耦对核心模型的依赖
   - 延迟导入替代直接 import
     → 解耦对核心工具函数的依赖
+  - Django 信号 system_config_saved
+    → 松耦合地响应系统配置保存事件
+
+⚠️ system_config_after_sections 的重要规则：
+  注入到此 slot 的模板会被渲染在主表单 <form> 内部，
+  因此必须遵守以下规则：
+  1. 禁止添加独立保存按钮——用户点击主表单的"保存配置"
+     按钮即可同时保存插件数据
+  2. 表单字段必须带 name 属性，随主表单一起提交
+  3. 敏感字段（密码/密钥）使用 type="password" 且不回填
+     值，placeholder 设为"留空则保持原值不变"
+  4. 通过 Django 信号 system_config_saved 接收保存事件，
+     在 signals.py 中自行处理插件数据
 
 ⚠️ 可视化归属声明（LICENSE Section 3(d)）：
   本插件同时使用了 UIExtensionProvider 和 URLProvider，
   因此必须在以下位置添加可视化归属标识：
   - 侧边栏导航链接：附带 "Plugin" 徽章
   - 独立页面/视图：页脚或标题栏声明插件来源
-  - 模态框/弹窗（如有）：标题栏或页脚标注
+  - 系统设置区块：标题栏标注插件名称
   归属标识必须在正常使用条件下视觉可辨。
 
 本目录包含的文件：
   ├── __init__.py
   ├── plugin.py                  ← 插件主类（本文件）
-  ├── apps.py                    ← Django AppConfig
+  ├── apps.py                    ← Django AppConfig（含信号注册）
+  ├── signals.py                 ← Django 信号处理器
   ├── models.py                  ← 数据模型
   ├── views_admin.py             ← 管理视图
   ├── urls_admin.py              ← 管理路由
@@ -45,7 +59,7 @@ AGPLv3 for its interaction with ZASCA.
   └── templates/announcement/
       ├── list.html              ← 公告列表页
       ├── form.html              ← 新建公告页
-      └── _config_section.html   ← UI 扩展模板
+      └── _config_section.html   ← UI 扩展模板（无独立保存按钮）
 
 实践步骤：
   1. 复制本目录并重命名：
@@ -81,6 +95,7 @@ class AnnouncementPlugin(
       - UIExtensionProvider → 侧边栏导航 + 系统设置区块
       - URLProvider         → 动态注册管理路由
       - 独立 Django App     → 自有模型、模板、迁移
+      - Django 信号         → 松耦合响应系统配置保存
     """
 
     def __init__(self):
@@ -104,14 +119,11 @@ class AnnouncementPlugin(
     def _get_config_context(self):
         """为系统设置区块提供模板上下文"""
         try:
-            PluginConfiguration = __import__(
-                "django.apps", fromlist=["apps"]
-            ).apps.get_model(
+            from django.apps import apps
+            PluginConfiguration = apps.get_model(
                 "plugins", "PluginConfiguration"
             )
-            PluginRecord = __import__(
-                "django.apps", fromlist=["apps"]
-            ).apps.get_model(
+            PluginRecord = apps.get_model(
                 "plugins", "PluginRecord"
             )
             record = PluginRecord.objects.get(
@@ -120,14 +132,34 @@ class AnnouncementPlugin(
             enabled = PluginConfiguration.objects.filter(
                 plugin=record, key="enabled"
             ).first()
+            api_key_config = PluginConfiguration.objects.filter(
+                plugin=record, key="api_key"
+            ).first()
             return {
                 "announcement_enabled": (
                     enabled.value == "true"
                     if enabled else False
                 ),
+                "announcement_api_key": (
+                    api_key_config.value
+                    if api_key_config else ""
+                ),
+                "plugin_name": self.name,
+                "plugin_attribution": (
+                    f"Provided by {self.name} "
+                    f"(ZASCA Plugin)"
+                ),
             }
         except Exception:
-            return {"announcement_enabled": False}
+            return {
+                "announcement_enabled": False,
+                "announcement_api_key": "",
+                "plugin_name": self.name,
+                "plugin_attribution": (
+                    f"Provided by {self.name} "
+                    f"(ZASCA Plugin)"
+                ),
+            }
 
     def get_ui_extensions(self) -> List[UIExtension]:
         try:
@@ -160,6 +192,15 @@ class AnnouncementPlugin(
                 ),
                 order=30,
             ),
+            UIExtension(
+                extension_type=UIExtension.TEMPLATE,
+                slot="system_config_after_sections",
+                template_name=(
+                    "announcement/_config_section.html"
+                ),
+                context_callback=self._get_config_context,
+                order=30,
+            ),
         ]
 
     # -- URLProvider 实现 --
@@ -169,7 +210,8 @@ class AnnouncementPlugin(
             {
                 "prefix": "announcement/",
                 "module": (
-                    "plugins.announcement.urls_admin"
+                    "plugins.005_full_featured_plugin"
+                    ".urls_admin"
                 ),
                 "namespace": "admin_plugins",
                 "section": URLProvider.ADMIN,

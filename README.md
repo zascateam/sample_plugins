@@ -12,12 +12,13 @@
 4. [示例 2：ServiceProvider — 注册可发现服务](#4-示例-2serviceprovider--注册可发现服务)
 5. [示例 3：EventHook — 响应系统事件](#5-示例-3eventhook--响应系统事件)
 6. [示例 4：UIExtensionProvider — 注入页面内容](#6-示例-4uiextensionprovider--注入页面内容)
-7. [示例 5：完整功能插件 — URLProvider + 独立 App](#7-示例-5完整功能插件--urlprovider--独立-app)
+7. [示例 5：完整功能插件 — URLProvider + 独立 App + Django 信号](#7-示例-5完整功能插件--urlprovider--独立-app--django-信号)
 8. [注册与安装](#8-注册与安装)
 9. [解耦规范](#9-解耦规范)
 10. [预定义 UI 扩展点](#10-预定义-ui-扩展点)
-11. [可视化归属声明（LICENSE 强制要求）](#11-可视化归属声明license-强制要求)
-12. [调试技巧](#12-调试技巧)
+11. [系统配置页集成规范](#11-系统配置页集成规范)
+12. [可视化归属声明（LICENSE 强制要求）](#12-可视化归属声明license-强制要求)
+13. [调试技巧](#13-调试技巧)
 
 ***
 
@@ -192,12 +193,14 @@ services = pm.service_registry.get_by_interface(IPLookupInterface)
 ```python
 def initialize(self) -> bool:
     pm = get_plugin_manager()
-    pm.register_hook("user_login", self._on_user_login)
+    pm.register_hook("user_login").register(self._on_user_login)
     return True
 
 def shutdown(self) -> bool:
     pm = get_plugin_manager()
-    pm.unregister_hook("user_login", self._on_user_login)
+    hook = pm.get_hook("user_login")
+    if hook:
+        hook.unregister(self._on_user_login)
     return True
 ```
 
@@ -286,11 +289,11 @@ def get_ui_extensions(self):
 
 ***
 
-## 7. 示例 5：完整功能插件 — URLProvider + 独立 App
+## 7. 示例 5：完整功能插件 — URLProvider + 独立 App + Django 信号
 
 **目录**：`plugins/sample_plugins/005_full_featured_plugin/`
 
-这是最完整的示例，展示拥有自己 URL 路由、视图、模板、模型的独立插件。**本目录已包含所有必要文件，`cp -r` 即可使用。**
+这是最完整的示例，展示拥有自己 URL 路由、视图、模板、模型的独立插件，并通过 Django 信号与系统配置页松耦合。**本目录已包含所有必要文件，`cp -r` 即可使用。**
 
 ### 快速起步
 
@@ -305,7 +308,8 @@ cp -r plugins/sample_plugins/005_full_featured_plugin/ plugins/announcement/
 005_full_featured_plugin/        ← 复制此目录即可
 ├── __init__.py
 ├── plugin.py                    ← 插件主类（三接口）
-├── apps.py                      ← Django AppConfig
+├── apps.py                      ← Django AppConfig（含信号注册）
+├── signals.py                   ← Django 信号处理器
 ├── models.py                    ← 数据模型
 ├── views_admin.py               ← 管理视图
 ├── urls_admin.py                ← 管理路由
@@ -314,7 +318,32 @@ cp -r plugins/sample_plugins/005_full_featured_plugin/ plugins/announcement/
 └── templates/announcement/
     ├── list.html                ← 公告列表页
     ├── form.html                ← 新建公告页
-    └── _config_section.html     ← UI 扩展模板
+    └── _config_section.html     ← UI 扩展模板（无独立保存按钮）
+```
+
+### Django 信号集成
+
+当插件需要将自己的配置字段注入到系统配置页面时，必须通过 Django 信号接收保存事件：
+
+```python
+# signals.py
+from django.dispatch import receiver
+from django.apps import apps
+from apps.dashboard.signals import system_config_saved
+
+@receiver(system_config_saved)
+def on_system_config_saved(sender, request, **kwargs):
+    if "my_plugin_field" not in request.POST:
+        return
+    # 从 request.POST 提取插件字段并保存
+    ...
+```
+
+```python
+# apps.py
+class MyPluginAppConfig(AppConfig):
+    def ready(self):
+        import plugins.my_plugin.signals  # 注册信号处理器
 ```
 
 ### 安装步骤
@@ -389,6 +418,7 @@ python manage.py plugin uninstall my_plugin
 | 注册服务          | `ServiceProvider` + `ServiceRegistry`     |
 | 响应事件          | `EventHook` / Django signals              |
 | 注册 Django App | `apps.py` + `INSTALLED_APPS`              |
+| 响应系统配置保存      | `system_config_saved` 信号                  |
 
 ### ❌ 禁止的操作
 
@@ -399,6 +429,7 @@ python manage.py plugin uninstall my_plugin
 | 修改核心 URL 配置                                  | 应使用 URLProvider                |
 | 为核心模型创建迁移                                    | 只能操作自有模型                       |
 | monkey-patch 核心代码                            | 违反 LICENSE 附加条款（不能豁免AGPL3.0继承） |
+| 在系统配置页注入独立保存按钮                               | 应通过信号随主表单一起保存                   |
 
 ### 延迟导入模式
 
@@ -442,7 +473,136 @@ def my_view(request):
 
 ***
 
-## 11. 可视化归属声明（LICENSE 强制要求）
+## 11. 系统配置页集成规范
+
+当插件需要将自己的配置项添加到系统配置页面（`system_config_after_sections` slot）时，必须遵守以下规范：
+
+### 核心原则
+
+`system_config_after_sections` slot 位于主表单 `<form>` 内部，插件注入的内容随主表单一起提交。因此：
+
+1. **禁止添加独立保存按钮** — 用户点击主表单的"保存配置"按钮即可同时保存插件数据
+2. **表单字段必须带 `name` 属性** — 随主表单一起提交
+3. **敏感字段不回填** — 密码/密钥使用 `type="password"`，不设置 `value`，placeholder 设为"留空则保持原值不变"
+4. **通过 Django 信号处理保存** — 监听 `system_config_saved` 信号，自行处理插件数据
+
+### 实现步骤
+
+**1. 在 plugin.py 中注册 UI 扩展**
+
+```python
+def get_ui_extensions(self):
+    return [
+        UIExtension(
+            extension_type=UIExtension.TEMPLATE,
+            slot="system_config_after_sections",
+            template_name="my_plugin/_config_section.html",
+            context_callback=self._get_config_context,
+            order=30,
+        ),
+    ]
+```
+
+**2. 创建模板（无独立保存按钮）**
+
+```html
+<!-- templates/my_plugin/_config_section.html -->
+<div>
+  <h3 class="text-lg font-medium text-white mb-4 flex items-center gap-2">
+    <span class="material-symbols-rounded text-cyan-400">icon</span>
+    插件配置标题
+    <span class="ml-auto text-xs font-normal text-white/40 border border-white/20 rounded px-1.5 py-0.5">
+      Plugin: {{ plugin_name }}
+    </span>
+  </h3>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- 普通字段：带 name 属性 -->
+    <div>
+      <label class="block text-sm font-medium text-white/70 mb-1.5">配置项</label>
+      <input type="text" name="my_plugin_setting"
+          value="{{ my_setting|default:'' }}"
+          placeholder="配置项说明"
+          class="w-full bg-md-surface/50 border border-md-outline/50 rounded-md px-4 py-3 ...">
+    </div>
+    <!-- 敏感字段：type="password"，不回填，留空保持原值 -->
+    <div>
+      <label class="block text-sm font-medium text-white/70 mb-1.5">密钥</label>
+      <input type="password" name="my_plugin_secret"
+          placeholder="留空则保持原值不变"
+          class="w-full bg-md-surface/50 border border-md-outline/50 rounded-md px-4 py-3 ...">
+      {% if my_secret %}
+      <p class="mt-1 text-xs text-white/50">已配置密钥</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+```
+
+**3. 创建 signals.py 监听保存事件**
+
+```python
+# signals.py
+import logging
+from django.dispatch import receiver
+from django.apps import apps
+from apps.dashboard.signals import system_config_saved
+
+logger = logging.getLogger(__name__)
+
+@receiver(system_config_saved)
+def on_system_config_saved(sender, request, **kwargs):
+    if "my_plugin_setting" not in request.POST:
+        return
+    try:
+        PluginRecord = apps.get_model("plugins", "PluginRecord")
+        PluginConfiguration = apps.get_model("plugins", "PluginConfiguration")
+        record, _ = PluginRecord.objects.get_or_create(
+            plugin_id="my_plugin",
+            defaults={...},
+        )
+        # 保存普通字段
+        PluginConfiguration.objects.update_or_create(
+            plugin=record, key="setting",
+            defaults={"value": request.POST.get("my_plugin_setting", "")},
+        )
+        # 保存敏感字段（仅在有值时更新）
+        secret = request.POST.get("my_plugin_secret", "")
+        if secret:
+            PluginConfiguration.objects.update_or_create(
+                plugin=record, key="secret",
+                defaults={"value": secret},
+            )
+    except Exception:
+        logger.warning("保存插件配置失败")
+```
+
+**4. 在 apps.py 中注册信号**
+
+```python
+# apps.py
+class MyPluginAppConfig(AppConfig):
+    def ready(self):
+        import plugins.my_plugin.signals
+```
+
+### ❌ 禁止的做法
+
+```html
+<!-- ❌ 添加独立保存按钮 -->
+<button type="button" @click="savePluginConfig()">保存插件配置</button>
+
+<!-- ❌ 使用 AJAX 独立提交 -->
+<script>
+fetch('/api/plugin/save', { method: 'POST', body: ... });
+</script>
+
+<!-- ❌ 敏感字段回填值 -->
+<input type="password" name="secret" value="{{ existing_secret }}">
+```
+
+***
+
+## 12. 可视化归属声明（LICENSE 强制要求）
 
 > ⚠️ **这是 LICENSE Section 3(d) 的强制要求，违反此条款将导致插件失去 AGPLv3 豁免资格。**
 
@@ -619,7 +779,7 @@ messages.success(request, "公告创建成功 — Announcement Plugin (ZASCA Plu
 
 ***
 
-## 12. 调试技巧
+## 13. 调试技巧
 
 ### 检查插件是否加载
 

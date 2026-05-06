@@ -35,6 +35,17 @@ AGPLv3 for its interaction with ZASCA.
   - host_form_after_providers → 主机编辑页 - 提供商分配之后
   - system_config_after_sections → 系统设置页 - 所有区块之后
 
+⚠️ system_config_after_sections 的重要规则：
+  注入到此 slot 的模板会被渲染在主表单 <form> 内部，
+  因此必须遵守以下规则：
+  1. 禁止添加独立保存按钮——用户点击主表单的"保存配置"
+     按钮即可同时保存插件数据
+  2. 表单字段必须带 name 属性，随主表单一起提交
+  3. 敏感字段（密码/密钥）使用 type="password" 且不回填
+     值，placeholder 设为"留空则保持原值不变"
+  4. 通过 Django 信号 system_config_saved 接收保存事件，
+     自行处理插件数据（参见示例 5）
+
 模板标签用法（在模板中）：
   {% load plugin_extensions %}
   {% plugin_extensions "slot_name" %}
@@ -60,6 +71,8 @@ AGPLv3 for its interaction with ZASCA.
   4. 返回 UIExtension 列表
   5. 在注入的 HTML/模板中添加可视化归属标识
   6. 如需模板渲染，将模板放在插件自己的 templates/ 目录
+  7. 如注入到 system_config_after_sections，创建 signals.py
+     监听 system_config_saved 信号处理数据保存
 """
 
 import logging

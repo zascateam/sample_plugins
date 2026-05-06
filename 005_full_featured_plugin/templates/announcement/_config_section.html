@@ -1,24 +1,28 @@
 {% load plugin_extensions %}
-<div class="bg-slate-950/70 backdrop-blur-xl
-            border border-slate-700/50 rounded-md p-4">
-  <div class="flex items-center justify-between mb-3">
-    <h3 class="text-sm font-medium text-slate-200">公告管理</h3>
-    <span class="text-[10px] px-1.5 py-0.5 rounded
-                 bg-cyan-500/10 text-cyan-400
-                 border border-cyan-500/20 font-medium">
-      Plugin: Announcement Plugin
-    </span>
+<div>
+  <h3 class="text-lg font-medium text-white mb-4 flex items-center gap-2">
+    <span class="material-symbols-rounded text-cyan-400">campaign</span>
+    公告管理
+    <span class="ml-auto text-xs font-normal text-white/40 border border-white/20 rounded px-1.5 py-0.5">Plugin: {{ plugin_name }}</span>
+  </h3>
+  <p class="text-sm text-white/50 mb-4">配置公告功能的启用状态和 API 密钥。保存系统配置时将一并保存。</p>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div>
+      <label class="block text-sm font-medium text-white/70 mb-1.5">公告功能</label>
+      <div class="flex items-center gap-3">
+        <input type="checkbox" name="announcement_enabled" id="id_announcement_enabled"
+            {% if announcement_enabled %}checked{% endif %}
+            class="w-5 h-5 rounded border-slate-700/50 bg-slate-900/50 text-cyan-400 focus:ring-cyan-500 focus:ring-2 transition cursor-pointer accent-md-primary">
+        <label for="id_announcement_enabled" class="text-sm text-white">启用公告功能</label>
+      </div>
+    </div>
+    <div>
+      <label class="block text-sm font-medium text-white/70 mb-1.5">API 密钥</label>
+      <input type="password" name="announcement_api_key" placeholder="留空则保持原值不变"
+          class="w-full bg-md-surface/50 border border-md-outline/50 rounded-md px-4 py-3 text-md-on-surface placeholder-md-outline focus:outline-none focus:ring-2 focus:ring-md-primary transition">
+      {% if announcement_api_key %}
+      <p class="mt-1 text-xs text-white/50">已配置密钥</p>
+      {% endif %}
+    </div>
   </div>
-
-  {% if announcement_enabled %}
-  <p class="text-sm text-slate-400">
-    公告功能已启用。
-    <a href="{% url 'admin:admin_plugins:announcement_list' %}"
-       class="text-cyan-400 hover:text-cyan-300 underline transition">
-      管理公告
-    </a>
-  </p>
-  {% else %}
-  <p class="text-sm text-slate-500">公告功能未启用。</p>
-  {% endif %}
 </div>
