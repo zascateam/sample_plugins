@@ -673,6 +673,14 @@ uv run python manage.py check
 | `plugins/sample_plugins/004_ui_extension_plugin/plugin.py` | UIExtensionProvider 示例 |
 | `plugins/sample_plugins/005_full_featured_plugin/plugin.py` | 完整功能插件示例（URLProvider + 独立 App + Django 信号） |
 | `plugins/sample_plugins/005_full_featured_plugin/signals.py` | 系统配置页信号集成示例 |
+| `plugins/sample_plugins/006_maintenance_mode_plugin/plugin.py` | 最简插件实用场景（维护模式开关） |
+| `plugins/sample_plugins/007_sms_service_plugin/plugin.py` | ServiceProvider 短信服务示例（SmsSenderInterface） |
+| `plugins/sample_plugins/008_ip_blacklist_plugin/plugin.py` | 多接口组合实战（ServiceProvider + UIExtensionProvider + EventHook） |
+| `plugins/sample_plugins/009_inventory_plugin/plugin.py` | 插件间通信示例（EventHook + ServiceRegistry 消费短信服务） |
+| `plugins/sample_plugins/010_front_feedback_plugin/plugin.py` | 前台插件示例（MD3 样式 + URLProvider.PUBLIC） |
+| `plugins/sample_plugins/010_front_feedback_plugin/views_public.py` | 前台视图示例 |
+| `plugins/sample_plugins/010_front_feedback_plugin/urls_public.py` | 前台路由示例 |
+| `plugins/sample_plugins/010_front_feedback_plugin/templates/front_feedback/form.html` | 前台 MD3 样式模板示例 |
 | `apps/dashboard/signals.py` | `system_config_saved` 信号定义 |
 | `plugins/gateway/`                                    | 生产级插件参考（ServiceProvider + 独立接口定义）                                                                                  |
 | `plugins/sample_plugins/PLUGIN_DEV_GUIDE.md`          | 人类开发者指南                                                                                                            |
