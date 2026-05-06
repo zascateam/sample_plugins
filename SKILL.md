@@ -1,6 +1,6 @@
 # SKILL.md - ZASCA 插件设计 AI 指南
 
-> **文档版本**: 1.0  
+> **文档版本**: 1.1
 > **适用范围**: ZASCA 项目 AI Agent 插件开发  
 > **目标读者**: AI Agent（自动化插件生成）  
 > **关联规范**: [AGENTS.md](/home/supercmd/python/zascateam/ZASCA/AGENTS.md)（AI 绝对开发规范）  
@@ -64,18 +64,21 @@ PluginInterface          ← 必须实现（生命周期管理）
 | 接口                    | 必须实现的方法                                         | 适用场景                           |
 | --------------------- | ----------------------------------------------- | ------------------------------ |
 | `PluginInterface`     | `initialize()`, `shutdown()`                    | 所有插件必须实现                       |
-| `ServiceProvider`     | `get_service_name()`, `get_service_interface()` | 提供可被其他模块发现和消费的服务（如 IP 查询、短信发送） |
+| `ServiceProvider`     | `get_service_name()`, `get_service_interface()`, `get_service()` | 提供可被其他模块发现和消费的服务（如 IP 查询、短信发送） |
 | `UIExtensionProvider` | `get_ui_extensions()`                           | 在核心页面注入导航链接、配置面板、表单字段等         |
 | `URLProvider`         | `get_url_patterns()`                            | 拥有独立的页面、视图、管理后台                |
 
 ### 典型组合
 
-| 插件类型   | 接口组合                                                  | 示例                 |
-| ------ | ----------------------------------------------------- | ------------------ |
-| 纯后台服务  | `PluginInterface + ServiceProvider`                   | Gateway 插件、IP 查询插件 |
-| 纯事件监听  | `PluginInterface`                                     | 审计日志插件、邮件通知插件      |
-| UI 注入型 | `PluginInterface + UIExtensionProvider`               | 系统监控面板插件           |
-| 完整功能型  | `PluginInterface + UIExtensionProvider + URLProvider` | 公告管理插件             |
+| 插件类型   | 接口组合                                                  | 示例                 | 参考目录 |
+| ------ | ----------------------------------------------------- | ------------------ | ---- |
+| 纯后台服务  | `PluginInterface + ServiceProvider`                   | Gateway 插件、IP 查询插件 | 007  |
+| 纯事件监听  | `PluginInterface`                                     | 审计日志插件、维护模式插件      | 006  |
+| UI 注入型 | `PluginInterface + UIExtensionProvider`               | 系统监控面板插件           | 004  |
+| 完整功能型  | `PluginInterface + UIExtensionProvider + URLProvider` | 公告管理插件             | 005  |
+| 多接口组合  | `PluginInterface + ServiceProvider + UIExtensionProvider` | IP 黑名单插件（+ EventHook） | 008  |
+| 插件间通信  | `PluginInterface + ServiceProvider + UIExtensionProvider` | 库存管理插件（消费短信服务） | 009  |
+| 前台插件   | `PluginInterface + UIExtensionProvider + URLProvider` | 用户反馈插件（MD3 样式 + PUBLIC） | 010  |
 
 ***
 
@@ -111,7 +114,20 @@ plugins/<plugin_name>/
     └── _config_section.html   ← 系统配置页扩展（无独立保存按钮）
 ```
 
-### 4.3 命名规范
+### 4.3 前台插件（有独立路由/模板，MD3 样式）
+
+```
+plugins/<plugin_name>/
+├── __init__.py
+├── apps.py              ← Django AppConfig
+├── plugin.py            ← 插件主类（URLProvider.PUBLIC）
+├── views_public.py      ← 前台视图
+├── urls_public.py       ← 前台路由（namespace: public_plugins）
+└── templates/<plugin_name>/
+    └── form.html        ← MD3 样式模板
+```
+
+### 4.4 命名规范
 
 | 项目         | 规范                                       | 示例                                            |
 | ---------- | ---------------------------------------- | --------------------------------------------- |
@@ -176,7 +192,7 @@ class MyPlugin(PluginInterface, ServiceProvider):
         return MyServiceInterface
 
     def get_service(self) -> Any:
-        return self
+        return self  # 返回自身，因为本类实现了 MyServiceInterface
 
     def my_method(self) -> dict:
         return {"result": "ok"}
@@ -194,6 +210,8 @@ services = pm.service_registry.get_by_interface(MyServiceInterface)
 ```
 
 ### 5.3 UIExtensionProvider 实现
+
+#### 后台样式（slate/cyan）
 
 ```python
 def get_ui_extensions(self) -> List[UIExtension]:
@@ -228,6 +246,42 @@ def get_ui_extensions(self) -> List[UIExtension]:
     ]
 ```
 
+#### 前台样式（MD3）
+
+```python
+def get_ui_extensions(self) -> List[UIExtension]:
+    try:
+        from django.urls import reverse
+        url = reverse("public:public_plugins:my_view")
+    except Exception:
+        url = "#"
+
+    return [
+        UIExtension(
+            extension_type=UIExtension.NAV_ITEM,
+            slot="front_sidebar_plugins",
+            html=(
+                f'<a href="{url}" '
+                f'class="flex items-center gap-3 px-4 py-2.5 '
+                f'rounded-md text-sm font-medium transition '
+                f'text-md-on-surface-variant '
+                f'hover:bg-md-surface-variant/20 '
+                f'hover:text-md-on-surface">'
+                f'<span class="material-symbols-rounded '
+                f'text-lg shrink-0 text-md-primary">'
+                f'icon_name</span>'
+                f'<span>功能名称</span>'
+                f'<span class="ml-auto text-[10px] '
+                f'px-1.5 py-0.5 rounded '
+                f'bg-md-primary/10 text-md-primary '
+                f'border border-md-primary/20 '
+                f'font-medium">Plugin</span></a>'
+            ),
+            order=10,
+        ),
+    ]
+```
+
 #### 预定义 UI 扩展点（Slot）
 
 | Slot 名称                        | 位置              | 用途       |
@@ -249,6 +303,8 @@ def get_ui_extensions(self) -> List[UIExtension]:
 
 ### 5.4 URLProvider 实现
 
+#### 后台路由
+
 ```python
 def get_url_patterns(self) -> List[dict]:
     return [
@@ -261,7 +317,23 @@ def get_url_patterns(self) -> List[dict]:
     ]
 ```
 
+#### 前台路由
+
+```python
+def get_url_patterns(self) -> List[dict]:
+    return [
+        {
+            "prefix": "my_plugin/",
+            "module": "plugins.my_plugin.urls_public",
+            "namespace": "public_plugins",
+            "section": URLProvider.PUBLIC,
+        },
+    ]
+```
+
 section 取值：`URLProvider.ADMIN` / `URLProvider.PROVIDER` / `URLProvider.PUBLIC`
+
+namespace 规范：后台 `admin_plugins` / 提供商 `provider_plugins` / 前台 `public_plugins`
 
 ### 5.5 EventHook 使用
 
@@ -281,6 +353,8 @@ def shutdown(self) -> bool:
     return True
 
 def _handler(self, **kwargs):
+    # 建议始终使用 **kwargs，保证前向兼容
+    # 触发方新增参数时不会导致处理器报错
     pass
 ```
 
@@ -529,6 +603,8 @@ PluginConfiguration = apps.get_model("plugins", "PluginConfiguration")
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 毛玻璃卡片   | `bg-md-surface-container/70 backdrop-blur-xl border border-white/10 rounded-md-lg shadow-2xl`                                                                                         |
 | MD3 输入框 | `w-full bg-md-surface/50 border border-md-outline/50 rounded-md px-4 py-3 text-md-on-surface placeholder-md-outline focus:outline-none focus:ring-2 focus:ring-md-primary transition` |
+| MD3 主按钮 | `bg-md-primary hover:bg-md-primary/90 text-md-on-primary px-6 py-2.5 rounded-md font-medium transition`                                                                               |
+| MD3 图标颜色 | `text-md-primary` 或 `text-md-on-surface-variant`                                                                                                                                      |
 | 圆角      | 按钮/输入框 `rounded-md` (12px)，卡片 `rounded-md-lg` (16px)，弹窗/FAB `rounded-md-xl` (28px)                                                                                                    |
 
 ### 8.3 通用规范
@@ -564,6 +640,16 @@ f'<span class="ml-auto text-[10px] '
 f'px-1.5 py-0.5 rounded '
 f'bg-cyan-500/10 text-cyan-400 '
 f'border border-cyan-500/20 '
+f'font-medium">Plugin</span>'
+```
+
+### 归属徽章样式（前台 MD3）
+
+```python
+f'<span class="ml-auto text-[10px] '
+f'px-1.5 py-0.5 rounded '
+f'bg-md-primary/10 text-md-primary '
+f'border border-md-primary/20 '
 f'font-medium">Plugin</span>'
 ```
 
@@ -683,5 +769,5 @@ uv run python manage.py check
 | `plugins/sample_plugins/010_front_feedback_plugin/templates/front_feedback/form.html` | 前台 MD3 样式模板示例 |
 | `apps/dashboard/signals.py` | `system_config_saved` 信号定义 |
 | `plugins/gateway/`                                    | 生产级插件参考（ServiceProvider + 独立接口定义）                                                                                  |
-| `plugins/sample_plugins/PLUGIN_DEV_GUIDE.md`          | 人类开发者指南                                                                                                            |
+| `plugins/sample_plugins/README.md`          | 人类开发者指南（完整教程 + 示例索引）                                                                                                            |
 
